@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>حلّها — مساعد تمارين Qureo</title>
+<meta name="theme-color" content="#5b3df5">
+<meta name="description" content="تطبيق بيشرحلك تمارين Qureo في جافاسكريبت بالعربي: تلميح الأول، وبعدها الكود الصح مع شرح سطر بسطر.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  :root{
+    --bg:#f5f3ff; --card:#ffffff; --ink:#17142c; --muted:#6b6785;
+    --pri:#5b3df5; --pri2:#8b5cf6; --mint:#00b894; --line:#e6e2f7; --warn:#b45309;
+  }
+  html,body{margin:0;padding:0}
+  body{
+    font-family:"Segoe UI","Cairo",Tahoma,"Noto Naskh Arabic",system-ui,sans-serif;
+    background:var(--bg); color:var(--ink); line-height:1.7;
+    padding:0 0 env(safe-area-inset-bottom);
+  }
+  #app{max-width:560px;margin:0 auto;padding:18px 16px 40px;min-height:100vh}
+  .screen{display:none;animation:fade .18s ease}
+  .screen.on{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .brand{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+  .logo{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-size:24px;
+    background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff;box-shadow:0 8px 18px rgba(91,61,245,.28)}
+  .brand b{font-size:20px;letter-spacing:.2px}
+  .brand small{display:block;color:var(--muted);font-size:12px;font-weight:400;line-height:1.4}
+  h1{font-size:26px;margin:18px 0 6px}
+  h2{font-size:19px;margin:0 0 10px}
+  p{margin:0 0 12px}
+  .lead{color:var(--muted);font-size:15px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:12px 0;
+    box-shadow:0 6px 18px rgba(23,20,44,.04)}
+  .feat{display:flex;gap:10px;align-items:flex-start;margin:10px 0}
+  .feat .ic{flex:0 0 34px;height:34px;border-radius:11px;background:#efeaff;display:grid;place-items:center;font-size:17px}
+  .feat b{display:block;font-size:15px}
+  .feat span{color:var(--muted);font-size:13.5px}
+  label{display:block;font-size:14px;font-weight:600;margin:12px 0 6px}
+  input,textarea,select{
+    width:100%;padding:13px 14px;border:1.5px solid var(--line);border-radius:13px;font:inherit;
+    background:#fbfaff;color:var(--ink);outline:none
+  }
+  input:focus,textarea:focus{border-color:var(--pri);background:#fff}
+  .btn{display:block;width:100%;padding:14px 16px;border:0;border-radius:14px;font:inherit;font-weight:700;
+    font-size:16px;color:#fff;background:linear-gradient(135deg,var(--pri),var(--pri2));cursor:pointer;
+    box-shadow:0 8px 18px rgba(91,61,245,.25);margin-top:14px}
+  .btn:active{transform:translateY(1px)}
+  .btn.ghost{background:#fff;color:var(--pri);border:1.5px solid var(--line);box-shadow:none}
+  .btn.mint{background:linear-gradient(135deg,#00b894,#00a3a3);box-shadow:0 8px 18px rgba(0,184,148,.22)}
+  .btn.wa{background:linear-gradient(135deg,#25d366,#128c7e);box-shadow:0 8px 18px rgba(18,140,126,.22)}
+  .btn.sm{width:auto;display:inline-block;padding:10px 16px;font-size:14px;margin:6px 6px 0 0}
+  .note{font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.6}
+  .err{color:#b00020;font-size:13.5px;min-height:18px;margin-top:8px}
+  .ok{color:var(--mint);font-weight:700}
+  .chip{display:inline-block;padding:4px 10px;border-radius:999px;background:#efeaff;color:var(--pri);
+    font-size:12.5px;font-weight:700}
+  .chip.mint{background:#e2fbf3;color:#00846a}
+  .row{display:flex;gap:10px;align-items:center}
+  .levels{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+  .lvl{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px;cursor:pointer;text-align:right;
+    box-shadow:0 4px 14px rgba(23,20,44,.04)}
+  .lvl:active{transform:scale(.99)}
+  .lvl .ic{font-size:20px}
+  .lvl b{display:block;font-size:15px;margin-top:4px}
+  .lvl span{font-size:12px;color:var(--muted)}
+  .list{list-style:none;padding:0;margin:0}
+  .list li{background:#fff;border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:9px;
+    display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer}
+  .list li b{font-size:15px;font-weight:600}
+  .list li .n{flex:0 0 26px;height:26px;border-radius:9px;background:#efeaff;color:var(--pri);display:grid;
+    place-items:center;font-size:12.5px;font-weight:700}
+  .code{dir:ltr;text-align:left;background:#14122a;color:#e9e7ff;border-radius:14px;padding:14px 14px 14px 12px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;line-height:1.85;
+    overflow-x:auto;white-space:pre;margin:10px 0}
+  .code .k{color:#c4b5fd}
+  .expl{list-style:none;padding:0;margin:10px 0 0}
+  .expl li{display:flex;gap:10px;padding:9px 0;border-top:1px dashed var(--line);font-size:14px}
+  .expl li:first-child{border-top:0}
+  .expl code{dir:ltr;display:inline-block;background:#f1eeff;color:#4c1fd7;border-radius:7px;padding:2px 7px;
+    font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;white-space:nowrap;flex:0 0 auto;height:fit-content}
+  .topbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .back{border:0;background:#fff;border:1px solid var(--line);border-radius:12px;width:40px;height:40px;
+    font-size:18px;cursor:pointer;color:var(--ink)}
+  .muted{color:var(--muted);font-size:13.5px}
+  .hintbox{background:#fff8e6;border:1px solid #ffe6a3;color:#7a4b00;border-radius:14px;padding:12px 14px;font-size:14px}
+  .photo{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+  .thumb{width:64px;height:64px;border-radius:12px;object-fit:cover;border:1px solid var(--line);display:none}
+  .hidden{display:none!important}
+  .foot{margin-top:22px;text-align:center;color:var(--muted);font-size:12px}
+  .price{font-size:13px;color:var(--muted);margin-top:6px}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== ترحيب ===== -->
+  <section id="s-welcome" class="screen">
+    <div class="brand">
+      <div class="logo">📘</div>
+      <div><b>حلّها</b><small>مساعد تمارين Qureo بالعربي</small></div>
+    </div>
+    <h1>تمارين Qureo بقت أسهل</h1>
+    <p class="lead">اكتب التمرين أو صوّره، وخد تلميح الأول تجرب بنفسك، وبعدها الكود الصح مع شرح عربي سطر بسطر.</p>
+    <div class="card">
+      <div class="feat"><div class="ic">💡</div><div><b>تلميح قبل الحل</b><span>عشان تحاول بنفسك وتفهم، مش تنقل وخلاص</span></div></div>
+      <div class="feat"><div class="ic">🧩</div><div><b>شرح سطر بسطر</b><span>كل سطر في الكود ومعناه بالعربي البسيط</span></div></div>
+      <div class="feat"><div class="ic">📚</div><div><b>8 مستويات</b><span>من الطباعة والمتغيرات لحد الصفحة والأزرار</span></div></div>
+    </div>
+    <button class="btn" id="btn-start">يلا نبدأ</button>
+    <p class="price">الاشتراك 50 جنيه — كود تفعيل خاص بيك</p>
+    <div class="foot">مش بنطلب منك ولا بنستخدم كود أو باسورد منصة Qureo.</div>
+  </section>
+
+  <!-- ===== تسجيل ===== -->
+  <section id="s-register" class="screen">
+    <div class="topbar"><button class="back" data-go="s-welcome">→</button><h2 style="margin:0">تسجيل الطالب</h2></div>
+    <form id="reg-form" novalidate>
+      <div class="card">
+        <label for="f-name">الاسم</label>
+        <input id="f-name" autocomplete="name" placeholder="اسمك بالكامل">
+        <label for="f-phone">رقم الموبايل (واتساب)</label>
+        <input id="f-phone" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx">
+        <label for="f-gmail">الجيميل</label>
+        <input id="f-gmail" inputmode="email" autocomplete="email" placeholder="example@gmail.com">
+        <div class="err" id="reg-err"></div>
+        <button class="btn" type="submit">تسجيل</button>
+        <p class="note">بياناتك بتتبعت لمعاذة على واتساب عشان تديك كود التفعيل. مش بنطلب كود أو باسورد Qureo خالص.</p>
+      </div>
+    </form>
+  </section>
+
+  <!-- ===== تفعيل ===== -->
+  <section id="s-activate" class="screen">
+    <div class="topbar"><button class="back" data-go="s-home">→</button><h2 style="margin:0">تفعيل الحساب</h2></div>
+    <div class="card">
+      <p id="act-hello"></p>
+      <ol style="padding-inline-start:20px;font-size:14.5px;color:var(--muted);margin:0 0 12px">
+        <li>ابعت بياناتك لمعاذة على واتساب من الزر تحت.</li>
+        <li>هي بتبعتلك كود تفعيل.</li>
+        <li>اكتب الكود هنا وابدأ.</li>
+      </ol>
+      <a class="btn wa" id="btn-wa" href="#" target="_blank" rel="noopener">ابعت بياناتي على واتساب</a>
+      <label for="f-code">كود التفعيل</label>
+      <input id="f-code" placeholder="HAL-XXX-XXX" style="text-align:center;letter-spacing:2px;font-family:ui-monospace,monospace">
+      <div class="err" id="act-err"></div>
+      <button class="btn" id="btn-activate">تحقق وابدأ</button>
+      <button class="btn ghost" id="btn-demo">شوف مثال مجاني الأول</button>
+    </div>
+  </section>
+
+  <!-- ===== الرئيسية ===== -->
+  <section id="s-home" class="screen">
+    <div class="brand">
+      <div class="logo">📘</div>
+      <div><b>حلّها</b><small id="home-hi">أهلاً</small></div>
+    </div>
+    <div class="card">
+      <h2>عندك تمرين؟</h2>
+      <input id="f-search" placeholder="اكتب التمرين هنا… مثال: اجمع رقمين واطبع الناتج">
+      <div class="photo">
+        <input type="file" id="f-photo" accept="image/*" class="hidden">
+        <button class="btn ghost sm" id="btn-photo">📷 صوّر التمرين</button>
+        <button class="btn ghost sm hidden" id="btn-ocr">اقرأ التمرين من الصورة</button>
+        <img id="thumb" class="thumb" alt="صورة التمرين">
+      </div>
+      <div class="note" id="ocr-note"></div>
+      <button class="btn" id="btn-search">دوّر على التمرين</button>
+    </div>
+    <div id="search-results"></div>
+    <h2 style="margin-top:18px">اختار المستوى</h2>
+    <div class="levels" id="levels"></div>
+    <div id="recent"></div>
+    <div class="foot">بتشتغل من غير نت بعد أول فتح • نسخة 1.0</div>
+  </section>
+
+  <!-- ===== المستوى ===== -->
+  <section id="s-level" class="screen">
+    <div class="topbar"><button class="back" data-go="s-home">→</button><h2 style="margin:0" id="lvl-title"></h2></div>
+    <ul class="list" id="lvl-list"></ul>
+  </section>
+
+  <!-- ===== التمرين ===== -->
+  <section id="s-ex" class="screen">
+    <div class="topbar"><button class="back" id="ex-back">→</button><span class="chip" id="ex-level"></span></div>
+    <div class="card">
+      <h2 id="ex-title"></h2>
+      <p id="ex-q" class="lead"></p>
+      <button class="btn ghost" id="btn-hint">💡 اديني تلميح</button>
+      <div class="hintbox hidden" id="hint-box"></div>
+      <button class="btn mint" id="btn-sol">✅ وريني الحل</button>
+      <div id="sol-box"></div>
+    </div>
+  </section>
+
+</div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
