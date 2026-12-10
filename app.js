@@ -1,0 +1,332 @@
+/* حلّها — منطق التطبيق */
+(function () {
+  'use strict';
+
+  var SALT = 'halla-qureo-2026';
+  var WA = '201276840850';
+  var FREE = ['l1e1'];               // تمرين مجاني للمعاينة
+  var EX = window.HALLA_EX || [];
+  var LEVELS = window.HALLA_LEVELS || [];
+
+  /* ---------- أدوات ---------- */
+  function $(s, r) { return (r || document).querySelector(s); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function load(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+  function digits(s) {
+    return String(s || '').replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); })
+      .replace(/[۰-۹]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); })
+      .replace(/\D/g, '');
+  }
+  function phoneKey(p) {
+    var d = digits(p);
+    if (d.indexOf('0020') === 0) d = d.slice(4);
+    if (d.indexOf('20') === 0 && d.length > 10) d = '0' + d.slice(2);
+    if (d.length === 10 && d.charAt(0) === '1') d = '0' + d;
+    return d;
+  }
+  function fnv(str) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = (h * 0x01000193) >>> 0; }
+    return h >>> 0;
+  }
+  function makeCode(phone) {
+    var k = phoneKey(phone);
+    if (k.length < 8) return '';
+    var n = fnv(k + '|' + SALT), A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', o = '';
+    for (var i = 0; i < 6; i++) { o += A.charAt(n % 32); n = Math.floor(n / 32); }
+    return 'HAL-' + o.slice(0, 3) + '-' + o.slice(3);
+  }
+  function checkCode(phone, code) {
+    var a = makeCode(phone).replace(/-/g, '');
+    var b = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return a.length > 0 && a === b;
+  }
+
+  /* ---------- تطبيع عربي + بحث ---------- */
+  function norm(s) {
+    return String(s || '').toLowerCase()
+      .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+      .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+      .replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+      .replace(/[^\w\u0600-\u06FF%\s]/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+  }
+  var EXIDX = EX.map(function (e) {
+    return { ex: e, hay: norm(e.title + ' ' + e.q + ' ' + e.code + ' ' + e.kw.join(' ')) };
+  });
+  function scoreEx(item, q) {
+    var nq = norm(q);
+    if (!nq) return 0;
+    var s = 0, k, i;
+    for (i = 0; i < item.ex.kw.length; i++) {
+      k = norm(item.ex.kw[i]);
+      if (k && nq.indexOf(k) !== -1) s += k.indexOf(' ') !== -1 ? 4 : 2;
+    }
+    var toks = nq.split(' ').filter(function (t) { return t.length > 2; });
+    for (i = 0; i < toks.length; i++) if (item.hay.indexOf(toks[i]) !== -1) s += 1;
+    return s;
+  }
+  function search(q) {
+    return EXIDX.map(function (it) { return { ex: it.ex, s: scoreEx(it, q) }; })
+      .filter(function (r) { return r.s >= 3; })
+      .sort(function (a, b) { return b.s - a.s; })
+      .slice(0, 4);
+  }
+
+  /* ---------- حالة ---------- */
+  var st = { profile: load('halla.profile', null), cur: null, demo: false, photo: null };
+
+  function show(id) {
+    var all = document.querySelectorAll('.screen');
+    for (var i = 0; i < all.length; i++) all[i].classList.toggle('on', all[i].id === id);
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------- ترحيب / تسجيل ---------- */
+  $('#btn-start').addEventListener('click', function () {
+    if (st.profile && st.profile.active) { renderHome(); show('s-home'); }
+    else if (st.profile) { renderActivate(); show('s-activate'); }
+    else show('s-register');
+  });
+
+  var backBtns = document.querySelectorAll('[data-go]');
+  for (var bi = 0; bi < backBtns.length; bi++) {
+    backBtns[bi].addEventListener('click', function () { show(this.getAttribute('data-go')); });
+  }
+
+  $('#reg-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var name = $('#f-name').value.trim();
+    var phone = phoneKey($('#f-phone').value);
+    var gmail = $('#f-gmail').value.trim();
+    var err = $('#reg-err');
+    if (name.length < 3) { err.textContent = 'اكتب اسمك كامل (3 حروف على الأقل).'; return; }
+    if (phone.length !== 11 || phone.charAt(0) !== '0') { err.textContent = 'رقم الموبايل لازم 11 رقم زي 01012345678.'; return; }
+    if (!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(gmail)) { err.textContent = 'اكتب جيميل صح، مثال: name@gmail.com'; return; }
+    err.textContent = '';
+    st.profile = { name: name, phone: phone, gmail: gmail, active: false, joined: Date.now() };
+    save('halla.profile', st.profile);
+    var regs = load('halla.regs', []);
+    regs.push({ name: name, phone: phone, gmail: gmail, ts: Date.now() });
+    save('halla.regs', regs);
+    renderActivate();
+    show('s-activate');
+  });
+
+  /* ---------- تفعيل ---------- */
+  function waText() {
+    var p = st.profile || {};
+    return 'طلب تفعيل تطبيق حلّها\nالاسم: ' + (p.name || '') +
+      '\nالموبايل: ' + (p.phone || '') + '\nالجيميل: ' + (p.gmail || '');
+  }
+  function renderActivate() {
+    var p = st.profile || {};
+    $('#act-hello').innerHTML = 'أهلاً <b>' + esc(p.name || '') + '</b>، حسابك اتسجل. باقي خطوة واحدة عشان تفتح كل التمارين.';
+    $('#btn-wa').href = 'https://wa.me/' + WA + '?text=' + encodeURIComponent(waText());
+  }
+  $('#btn-activate').addEventListener('click', function () {
+    var code = $('#f-code').value;
+    var err = $('#act-err');
+    if (!st.profile) { err.textContent = 'سجّل بياناتك الأول.'; return; }
+    if (checkCode(st.profile.phone, code)) {
+      st.profile.active = true;
+      st.profile.activeAt = Date.now();
+      save('halla.profile', st.profile);
+      err.textContent = '';
+      renderHome();
+      show('s-home');
+    } else {
+      err.textContent = 'الكود مش صح. اتأكد إنك كتبته زي ما معاذة بعتته.';
+    }
+  });
+  $('#btn-demo').addEventListener('click', function () { openEx(FREE[0], true); });
+
+  /* ---------- الرئيسية ---------- */
+  function renderHome() {
+    var p = st.profile || {};
+    $('#home-hi').textContent = p.active ? ('أهلاً ' + (p.name || '') + ' 👋') : 'حسابك مش متفعل';
+    var lv = $('#levels');
+    lv.innerHTML = LEVELS.map(function (l) {
+      var n = EX.filter(function (e) { return e.level === l.id; }).length;
+      return '<div class="lvl" data-level="' + l.id + '"><div class="ic">' + l.icon + '</div>' +
+        '<b>' + esc(l.name) + '</b><span>' + esc(l.sub) + ' · ' + n + ' تمارين</span></div>';
+    }).join('');
+    var items = lv.querySelectorAll('[data-level]');
+    for (var i = 0; i < items.length; i++) {
+      items[i].addEventListener('click', function () { renderLevel(+this.getAttribute('data-level')); });
+    }
+    var log = load('halla.log', []).slice(-3).reverse();
+    if (log.length) {
+      $('#recent').innerHTML = '<h2 style="margin-top:18px">آخر تمارين فتحتها</h2><ul class="list">' +
+        log.map(function (r) {
+          var e = EX.filter(function (x) { return x.id === r.id; })[0];
+          if (!e) return '';
+          return '<li data-ex="' + e.id + '"><b>' + esc(e.title) + '</b><span class="chip">مستوى ' + e.level + '</span></li>';
+        }).join('') + '</ul>';
+      bindExLinks($('#recent'));
+    } else { $('#recent').innerHTML = ''; }
+    $('#search-results').innerHTML = '';
+  }
+  function bindExLinks(root) {
+    var els = root.querySelectorAll('[data-ex]');
+    for (var i = 0; i < els.length; i++) {
+      els[i].addEventListener('click', function () { openEx(this.getAttribute('data-ex')); });
+    }
+  }
+
+  /* ---------- البحث ---------- */
+  function doSearch() {
+    var q = $('#f-search').value.trim();
+    var box = $('#search-results');
+    if (!q) { box.innerHTML = '<div class="card muted">اكتب التمرين الأول، أو اختار مستوى من تحت.</div>'; return; }
+    var res = search(q);
+    if (!res.length) {
+      box.innerHTML = '<div class="card"><b>مش لاقي التمرين ده في المكتبة.</b>' +
+        '<p class="muted" style="margin:8px 0 0">جرّب تكتب كلمات من التمرين نفسه (مثال: "مجموع"، "زوجي"، "حلقة"). ' +
+        'أو ابعته لمعاذة على واتساب وهي تضيفه.</p>' +
+        '<a class="btn wa sm" target="_blank" rel="noopener" href="https://wa.me/' + WA + '?text=' +
+        encodeURIComponent('عندي تمرين مش موجود في تطبيق حلّها:\n' + q) + '">ابعت التمرين على واتساب</a></div>';
+      return;
+    }
+    box.innerHTML = '<h2 style="margin-top:16px">التمارين اللي شبه سؤالك</h2><ul class="list">' +
+      res.map(function (r) {
+        return '<li data-ex="' + r.ex.id + '"><b>' + esc(r.ex.title) + '</b>' +
+          '<span class="chip">مستوى ' + r.ex.level + '</span></li>';
+      }).join('') + '</ul>';
+    bindExLinks(box);
+  }
+  $('#btn-search').addEventListener('click', doSearch);
+  $('#f-search').addEventListener('keydown', function (e) { if (e.key === 'Enter') doSearch(); });
+
+  /* ---------- الصورة + OCR ---------- */
+  $('#btn-photo').addEventListener('click', function () { $('#f-photo').click(); });
+  $('#f-photo').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    st.photo = f;
+    var img = $('#thumb');
+    img.src = URL.createObjectURL(f);
+    img.style.display = 'block';
+    $('#btn-ocr').classList.remove('hidden');
+    $('#ocr-note').textContent = '';
+  });
+  $('#btn-ocr').addEventListener('click', function () {
+    var f = st.photo, note = $('#ocr-note');
+    if (!f) return;
+    note.textContent = 'بقرا الصورة… أول مرة ممكن تاخد شوية ثواني.';
+    loadTesseract().then(function (T) {
+      return T.recognize(f, 'ara+eng', {
+        logger: function (m) {
+          if (m.status === 'recognizing text') note.textContent = 'بقرا الصورة… ' + Math.round(m.progress * 100) + '%';
+        }
+      });
+    }).then(function (r) {
+      var txt = (r && r.data && r.data.text || '').replace(/\s+/g, ' ').trim();
+      if (txt.length < 4) {
+        note.textContent = 'مش عرفت أقرا الصورة. اكتب التمرين بإيدك، أو ابعته لمعاذة على واتساب.';
+        return;
+      }
+      $('#f-search').value = txt.slice(0, 300);
+      note.textContent = 'دي قراءة الصورة — عدّلها لو فيها غلط وبعدين دوّر.';
+      doSearch();
+    }).catch(function () {
+      note.textContent = 'قراءة الصور محتاجة نت ومكتبة خارجية مش متاحة دلوقتي. اكتب التمرين بإيدك.';
+    });
+  });
+  var tesseractP = null;
+  function loadTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (tesseractP) return tesseractP;
+    tesseractP = new Promise(function (res, rej) {
+      var s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.onload = function () { window.Tesseract ? res(window.Tesseract) : rej(new Error('no tesseract')); };
+      s.onerror = function () { rej(new Error('cdn blocked')); };
+      document.head.appendChild(s);
+      setTimeout(function () { if (!window.Tesseract) rej(new Error('timeout')); }, 20000);
+    });
+    return tesseractP;
+  }
+
+  /* ---------- المستوى ---------- */
+  function renderLevel(id) {
+    var lv = LEVELS.filter(function (l) { return l.id === id; })[0];
+    $('#lvl-title').textContent = lv ? lv.name + ' — ' + lv.sub : '';
+    var list = EX.filter(function (e) { return e.level === id; });
+    $('#lvl-list').innerHTML = list.map(function (e, i) {
+      return '<li data-ex="' + e.id + '"><span class="n">' + (i + 1) + '</span><b>' + esc(e.title) + '</b></li>';
+    }).join('');
+    bindExLinks($('#lvl-list'));
+    show('s-level');
+  }
+
+  /* ---------- التمرين ---------- */
+  function openEx(id, demo) {
+    var e = EX.filter(function (x) { return x.id === id; })[0];
+    if (!e) return;
+    st.cur = e; st.demo = !!demo;
+    $('#ex-title').textContent = e.title;
+    $('#ex-q').textContent = e.q;
+    $('#ex-level').textContent = 'مستوى ' + e.level;
+    $('#hint-box').classList.add('hidden');
+    $('#hint-box').textContent = '';
+    $('#sol-box').innerHTML = '';
+    $('#btn-hint').classList.remove('hidden');
+    $('#btn-sol').classList.remove('hidden');
+    show('s-ex');
+    $('#ex-back').onclick = function () {
+      if (st.demo) { renderActivate(); show('s-activate'); }
+      else { renderLevel(e.level); }
+    };
+  }
+  $('#btn-hint').addEventListener('click', function () {
+    var e = st.cur; if (!e) return;
+    var box = $('#hint-box');
+    box.textContent = '💡 ' + e.hint;
+    box.classList.remove('hidden');
+  });
+  $('#btn-sol').addEventListener('click', function () {
+    var e = st.cur; if (!e) return;
+    var active = st.profile && st.profile.active;
+    var allowed = active || st.demo || FREE.indexOf(e.id) !== -1;
+    var box = $('#sol-box');
+    if (!allowed) {
+      box.innerHTML = '<div class="card" style="margin-top:14px;background:#fff8e6;border-color:#ffe6a3">' +
+        '<b>الحل الكامل متاح بعد التفعيل.</b>' +
+        '<p class="muted" style="margin:6px 0 10px">فعّل حسابك بـ 50 جنيه وافتح كل المستويات والتمارين.</p>' +
+        '<button class="btn" id="btn-goto-act">فعّل حسابي</button></div>';
+      $('#btn-goto-act').addEventListener('click', function () { renderActivate(); show('s-activate'); });
+      return;
+    }
+    var code = esc(e.code);
+    box.innerHTML = '<div class="code" dir="ltr">' + code + '</div>' +
+      '<button class="btn ghost sm" id="btn-copy">انسخ الكود</button>' +
+      '<h2 style="margin-top:16px">شرح سطر بسطر</h2>' +
+      '<ul class="expl">' + e.lines.map(function (l) {
+        return '<li><code>' + esc(l[0]) + '</code><span>' + esc(l[1]) + '</span></li>';
+      }).join('') + '</ul>';
+    var cp = $('#btn-copy');
+    if (cp) cp.addEventListener('click', function () {
+      navigator.clipboard.writeText(e.code).then(function () {
+        cp.textContent = 'اتنسخ ✓';
+      }, function () { cp.textContent = 'مش قادر أنسخ، حدد الكود بإيدك'; });
+    });
+    var log = load('halla.log', []);
+    log.push({ id: e.id, ts: Date.now() });
+    save('halla.log', log.slice(-60));
+  });
+
+  /* ---------- إقلاع ---------- */
+  if (st.profile && st.profile.active) { renderHome(); show('s-home'); }
+  else if (st.profile) { renderActivate(); show('s-activate'); }
+  else show('s-welcome');
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
+})();
