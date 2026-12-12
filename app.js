@@ -2,11 +2,26 @@
 (function () {
   'use strict';
 
-  var SALT = 'halla-qureo-2026';
+  var VERIFY_URL = 'https://halla-codes.moza-moza11222.workers.dev/verify';
+  var DATA_URL = 'data.js?v=2';
   var WA = '201276840850';
   var FREE = ['l1e1'];               // تمرين مجاني للمعاينة
-  var EX = window.HALLA_EX || [];
-  var LEVELS = window.HALLA_LEVELS || [];
+
+  /* بنك التمارين مش بيتحمّل غير بعد التفعيل */
+  var EX = [];
+  var LEVELS = [];
+  var EXIDX = [];
+
+  /* تمرين المعاينة المجاني — جوه التطبيق عشان يشتغل قبل التفعيل */
+  var DEMO = [
+    {id:'l1e1', level:1, title:'اطبع اسمك', q:'اكتب برنامج يطبع اسمك على الشاشة.',
+     kw:['اطبع','طباعه','اسمي','اسمك','اسم','شاشه','print','console'],
+     hint:'استخدم console.log وحط النص بين علامتي تنصيص.',
+     code:'console.log("أنا محمد");',
+     lines:[['console.log','أمر الطباعة: بيطبع اللي بين القوسين على الشاشة.'],
+            ['"أنا محمد"','النص لازم يكون بين علامتي تنصيص " " أو \' \'.'],
+            [';','الفاصلة المنقوطة بتقفل السطر (مش إجبارية، بس متعودة عليها).']]}
+  ];
 
   /* ---------- أدوات ---------- */
   function $(s, r) { return (r || document).querySelector(s); }
@@ -27,22 +42,37 @@
     if (d.length === 10 && d.charAt(0) === '1') d = '0' + d;
     return d;
   }
-  function fnv(str) {
-    var h = 0x811c9dc5;
-    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = (h * 0x01000193) >>> 0; }
-    return h >>> 0;
+  /* ---------- التحقق من الكود على السيرفر ---------- */
+  function verifyCode(phone, code) {
+    var payload = JSON.stringify({ phone: phoneKey(phone), code: String(code || '') });
+    return fetch(VERIFY_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload
+    }).then(function (r) { return r.json(); })
+      .then(function (j) { return { ok: !!(j && j.ok === true) }; })
+      .catch(function () { return { ok: false, offline: true }; });
   }
-  function makeCode(phone) {
-    var k = phoneKey(phone);
-    if (k.length < 8) return '';
-    var n = fnv(k + '|' + SALT), A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', o = '';
-    for (var i = 0; i < 6; i++) { o += A.charAt(n % 32); n = Math.floor(n / 32); }
-    return 'HAL-' + o.slice(0, 3) + '-' + o.slice(3);
+
+  /* ---------- تحميل بنك التمارين بعد التفعيل ---------- */
+  var bankP = null;
+  function loadBank() {
+    if (bankP) return bankP;
+    bankP = new Promise(function (res, rej) {
+      var s = document.createElement('script');
+      s.src = DATA_URL;
+      s.onload = function () { setBank(); res(); };
+      s.onerror = function () { bankP = null; rej(new Error('bank')); };
+      document.head.appendChild(s);
+    });
+    return bankP;
   }
-  function checkCode(phone, code) {
-    var a = makeCode(phone).replace(/-/g, '');
-    var b = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    return a.length > 0 && a === b;
+  function setBank() {
+    EX = window.HALLA_EX || [];
+    LEVELS = window.HALLA_LEVELS || [];
+    EXIDX = EX.map(function (e) {
+      return { ex: e, hay: norm(e.title + ' ' + e.q + ' ' + e.code + ' ' + e.kw.join(' ')) };
+    });
   }
 
   /* ---------- تطبيع عربي + بحث ---------- */
@@ -54,9 +84,6 @@
       .replace(/[^\w\u0600-\u06FF%\s]/g, ' ')
       .replace(/\s+/g, ' ').trim();
   }
-  var EXIDX = EX.map(function (e) {
-    return { ex: e, hay: norm(e.title + ' ' + e.q + ' ' + e.code + ' ' + e.kw.join(' ')) };
-  });
   function scoreEx(item, q) {
     var nq = norm(q);
     if (!nq) return 0;
@@ -130,17 +157,34 @@
   $('#btn-activate').addEventListener('click', function () {
     var code = $('#f-code').value;
     var err = $('#act-err');
+    var btn = this;
     if (!st.profile) { err.textContent = 'سجّل بياناتك الأول.'; return; }
-    if (checkCode(st.profile.phone, code)) {
+    if (code.replace(/[^A-Za-z0-9]/g, '').length < 6) {
+      err.textContent = 'اكتب الكود كامل زي ما معاذة بعتته.'; return;
+    }
+    err.textContent = '';
+    btn.disabled = true;
+    var old = btn.textContent;
+    btn.textContent = 'بنتحقق…';
+    verifyCode(st.profile.phone, code).then(function (r) {
+      btn.disabled = false;
+      btn.textContent = old;
+      if (!r.ok) {
+        err.textContent = r.offline
+          ? 'محتاج نت مرة واحدة عشان نتحقق من الكود. اتأكد من الاتصال وجرب تاني.'
+          : 'الكود مش صح. اتأكد إنك كتبته زي ما معاذة بعتته.';
+        return;
+      }
       st.profile.active = true;
       st.profile.activeAt = Date.now();
       save('halla.profile', st.profile);
-      err.textContent = '';
-      renderHome();
-      show('s-home');
-    } else {
-      err.textContent = 'الكود مش صح. اتأكد إنك كتبته زي ما معاذة بعتته.';
-    }
+      return loadBank().then(function () {
+        renderHome();
+        show('s-home');
+      }).catch(function () {
+        err.textContent = 'الكود صح، بس مش قادر أحمّل التمارين. اتأكد من النت وجرب تاني.';
+      });
+    });
   });
   $('#btn-demo').addEventListener('click', function () { openEx(FREE[0], true); });
 
@@ -265,7 +309,8 @@
 
   /* ---------- التمرين ---------- */
   function openEx(id, demo) {
-    var e = EX.filter(function (x) { return x.id === id; })[0];
+    var pool = demo ? DEMO : EX;
+    var e = pool.filter(function (x) { return x.id === id; })[0];
     if (!e) return;
     st.cur = e; st.demo = !!demo;
     $('#ex-title').textContent = e.title;
@@ -320,9 +365,19 @@
   });
 
   /* ---------- إقلاع ---------- */
-  if (st.profile && st.profile.active) { renderHome(); show('s-home'); }
-  else if (st.profile) { renderActivate(); show('s-activate'); }
-  else show('s-welcome');
+  function boot() {
+    if (st.profile && st.profile.active) {
+      show('s-home');
+      $('#home-hi').textContent = 'أهلاً ' + (st.profile.name || '') + ' 👋';
+      $('#levels').innerHTML = '<div class="card muted">بحمّل التمارين…</div>';
+      loadBank().then(renderHome).catch(function () {
+        $('#levels').innerHTML = '<div class="card"><b>مش قادر أحمّل التمارين.</b>' +
+          '<p class="muted" style="margin:6px 0 0">اتأكد من النت وجرّب تحديث الصفحة.</p></div>';
+      });
+    } else if (st.profile) { renderActivate(); show('s-activate'); }
+    else show('s-welcome');
+  }
+  boot();
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
@@ -330,3 +385,4 @@
     });
   }
 })();
+
