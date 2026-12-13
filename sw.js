@@ -1,5 +1,5 @@
 /* حلّها — service worker */
-var CACHE = 'halla-v2';
+var CACHE = 'halla-v3';
 var SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', function (e) {

@@ -2,8 +2,9 @@
 (function () {
   'use strict';
 
-  var VERIFY_URL = 'https://halla-codes.moza-moza11222.workers.dev/verify';
-  var DATA_URL = 'data.js?v=2';
+  var UNLOCK_URL = 'https://halla-codes.moza-moza11222.workers.dev/unlock';
+  var BANK_KEY = 'halla.bank.v1';
+  var CODE_KEY = 'halla.code';
   var WA = '201276840850';
   var FREE = ['l1e1'];               // تمرين مجاني للمعاينة
 
@@ -42,37 +43,32 @@
     if (d.length === 10 && d.charAt(0) === '1') d = '0' + d;
     return d;
   }
-  /* ---------- التحقق من الكود على السيرفر ---------- */
-  function verifyCode(phone, code) {
+  /* ---------- التفعيل وبنك التمارين من السيرفر ---------- */
+  function setBank(bank) {
+    EX = (bank && bank.ex) || [];
+    LEVELS = (bank && bank.levels) || [];
+    EXIDX = EX.map(function (e) {
+      return { ex: e, hay: norm(e.title + ' ' + e.q + ' ' + e.code + ' ' + e.kw.join(' ')) };
+    });
+  }
+  function cachedBank() {
+    try { var v = localStorage.getItem(BANK_KEY); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+  }
+  function saveBank(bank) {
+    try { localStorage.setItem(BANK_KEY, JSON.stringify(bank)); } catch (e) {}
+  }
+  function unlock(phone, code) {
     var payload = JSON.stringify({ phone: phoneKey(phone), code: String(code || '') });
-    return fetch(VERIFY_URL, {
+    return fetch(UNLOCK_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: payload
     }).then(function (r) { return r.json(); })
-      .then(function (j) { return { ok: !!(j && j.ok === true) }; })
+      .then(function (j) {
+        if (j && j.ok === true && j.bank) { saveBank(j.bank); return { ok: true }; }
+        return { ok: false };
+      })
       .catch(function () { return { ok: false, offline: true }; });
-  }
-
-  /* ---------- تحميل بنك التمارين بعد التفعيل ---------- */
-  var bankP = null;
-  function loadBank() {
-    if (bankP) return bankP;
-    bankP = new Promise(function (res, rej) {
-      var s = document.createElement('script');
-      s.src = DATA_URL;
-      s.onload = function () { setBank(); res(); };
-      s.onerror = function () { bankP = null; rej(new Error('bank')); };
-      document.head.appendChild(s);
-    });
-    return bankP;
-  }
-  function setBank() {
-    EX = window.HALLA_EX || [];
-    LEVELS = window.HALLA_LEVELS || [];
-    EXIDX = EX.map(function (e) {
-      return { ex: e, hay: norm(e.title + ' ' + e.q + ' ' + e.code + ' ' + e.kw.join(' ')) };
-    });
   }
 
   /* ---------- تطبيع عربي + بحث ---------- */
@@ -149,9 +145,11 @@
     return 'طلب تفعيل تطبيق حلّها\nالاسم: ' + (p.name || '') +
       '\nالموبايل: ' + (p.phone || '') + '\nالجيميل: ' + (p.gmail || '');
   }
-  function renderActivate() {
+  function renderActivate(needBank) {
     var p = st.profile || {};
-    $('#act-hello').innerHTML = 'أهلاً <b>' + esc(p.name || '') + '</b>، حسابك اتسجل. باقي خطوة واحدة عشان تفتح كل التمارين.';
+    $('#act-hello').innerHTML = needBank
+      ? 'أهلاً <b>' + esc(p.name || '') + '</b>، محتاجين ننزّل التمارين على الجهاز ده. اكتب كود التفعيل بتاعك مرة واحدة (نفس الكود اللي معاذة بعتته).'
+      : 'أهلاً <b>' + esc(p.name || '') + '</b>، حسابك اتسجل. باقي خطوة واحدة عشان تفتح كل التمارين.';
     $('#btn-wa').href = 'https://wa.me/' + WA + '?text=' + encodeURIComponent(waText());
   }
   $('#btn-activate').addEventListener('click', function () {
@@ -166,24 +164,22 @@
     btn.disabled = true;
     var old = btn.textContent;
     btn.textContent = 'بنتحقق…';
-    verifyCode(st.profile.phone, code).then(function (r) {
+    unlock(st.profile.phone, code).then(function (r) {
       btn.disabled = false;
       btn.textContent = old;
       if (!r.ok) {
         err.textContent = r.offline
-          ? 'محتاج نت مرة واحدة عشان نتحقق من الكود. اتأكد من الاتصال وجرب تاني.'
+          ? 'محتاج نت مرة واحدة عشان نتحقق من الكود وننزّل التمارين. اتأكد من الاتصال وجرب تاني.'
           : 'الكود مش صح. اتأكد إنك كتبته زي ما معاذة بعتته.';
         return;
       }
       st.profile.active = true;
       st.profile.activeAt = Date.now();
       save('halla.profile', st.profile);
-      return loadBank().then(function () {
-        renderHome();
-        show('s-home');
-      }).catch(function () {
-        err.textContent = 'الكود صح، بس مش قادر أحمّل التمارين. اتأكد من النت وجرب تاني.';
-      });
+      save(CODE_KEY, String(code).toUpperCase());
+      setBank(cachedBank());
+      renderHome();
+      show('s-home');
     });
   });
   $('#btn-demo').addEventListener('click', function () { openEx(FREE[0], true); });
@@ -367,12 +363,18 @@
   /* ---------- إقلاع ---------- */
   function boot() {
     if (st.profile && st.profile.active) {
+      var bank = cachedBank();
+      if (bank) { setBank(bank); renderHome(); show('s-home'); return; }
+      var saved = load(CODE_KEY, '');
       show('s-home');
       $('#home-hi').textContent = 'أهلاً ' + (st.profile.name || '') + ' 👋';
-      $('#levels').innerHTML = '<div class="card muted">بحمّل التمارين…</div>';
-      loadBank().then(renderHome).catch(function () {
-        $('#levels').innerHTML = '<div class="card"><b>مش قادر أحمّل التمارين.</b>' +
-          '<p class="muted" style="margin:6px 0 0">اتأكد من النت وجرّب تحديث الصفحة.</p></div>';
+      $('#levels').innerHTML = '<div class="card muted">بننزّل التمارين…</div>';
+      var p = saved ? unlock(st.profile.phone, saved) : Promise.resolve({ ok: false });
+      p.then(function (r) {
+        var b2 = r.ok ? cachedBank() : null;
+        if (b2) { setBank(b2); renderHome(); return; }
+        renderActivate(true);
+        show('s-activate');
       });
     } else if (st.profile) { renderActivate(); show('s-activate'); }
     else show('s-welcome');
